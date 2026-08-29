@@ -18,9 +18,9 @@ self-contained and therefore readable on both themes -- but it is still a dark t
 one, where a logo would read better than a badge.
 
 The mark is monochrome -- white artwork on near-black, 119 distinct opaque colours and almost all
-of those anti-aliasing -- so it can simply be keyed instead. The background comes off, and the ink is
-recoloured per theme: white for dark, near-black for light. Nothing is composited onto a tile, so
-nothing has to read against a background it was not drawn for.
+of those anti-aliasing -- so it can simply be keyed instead. The background comes off and the ink
+is recoloured per theme: white for dark, near-black for light. Nothing is composited onto a tile,
+so nothing has to read against a background it was not drawn for.
 
 The original was passed to the old script as ``sys.argv[1]`` and never committed, so the source
 here is the 512 px asset that shipped -- now committed, so this is reproducible rather than
