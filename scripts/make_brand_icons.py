@@ -1,115 +1,170 @@
-"""Generate `brand/icon.png` and `brand/icon@2x.png` from the supplied brand artwork.
+#!/usr/bin/env python3
+"""Generate the Monolith HTP-1 brand assets.
 
-    python scripts/make_brand_icons.py path/to/Monolith.png
+    python scripts/make_brand_assets.py
 
-The source is the manufacturer's logo lockup — the monument mark, a rule beneath it, and the
-word MONOLITH — laid out wide on a near-black ground. Home Assistant renders an integration
-icon at roughly 48 pixels in the integrations list, where that whole lockup would be unusable:
-the word alone would be about four pixels tall. **Only the mark is used**, which is what a mark
-is for.
+## Why the icon is keyed rather than tiled
 
-The dark ground is kept rather than dropped for transparency. The artwork is white, so a
-transparent version would be invisible against any light theme. Keeping the brand's own ground
-is both faithful and legible on either theme.
+A custom integration's icon comes from ``custom_components/<domain>/brand/`` -- since Home
+Assistant 2026.3 the frontend fetches it through ``/api/brands/integration/{domain}/{image}``, and
+a local ``brand/`` directory takes priority over the brands CDN. Nothing is submitted anywhere;
+``home-assistant/brands`` refuses pull requests for custom components.
 
-The wide source is not committed. It is the manufacturer's marketing asset and the repository
-only needs what it renders; run this against a local copy if the icons ever need regenerating.
+Home Assistant serves ``icon``, ``logo``, their ``@2x`` variants, and a ``dark_`` prefixed version
+of each, choosing the ``dark_`` one on a dark theme.
+
+**This used to ship one opaque tile.** The mark was composited onto a dark rounded tile, which is
+self-contained and therefore readable on both themes -- but it is still a dark tile on a light
+one, where a logo would read better than a badge.
+
+The mark is monochrome -- white artwork on near-black, 119 distinct opaque colours and almost all
+of those anti-aliasing -- so it can simply be keyed instead. The background comes off, and the ink is
+recoloured per theme: white for dark, near-black for light. Nothing is composited onto a tile, so
+nothing has to read against a background it was not drawn for.
+
+The original was passed to the old script as ``sys.argv[1]`` and never committed, so the source
+here is the 512 px asset that shipped -- now committed, so this is reproducible rather than
+dependent on a file that happened to be on someone's disk. 1:1 for ``@2x``, a downscale for the
+rest.
+
+## No logo
+
+``home-assistant/brands`` treats logo as optional and falls back to the icon, and it rejects
+images with empty space at the edges. A "logo" that is just this square mark centred on a wide
+canvas is all padding: it would be rejected, and it would add nothing over the fallback. That
+reasoning predates this rewrite and still holds.
+
+Pillow and NumPy are development dependencies only. ``manifest.json`` stays at
+``requirements: []``.
 """
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+import numpy as np
+from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SOURCE = REPO_ROOT / "assets" / "monolith-htp1.png"
 BRAND_DIR = REPO_ROOT / "custom_components" / "ha_monolith_htp1" / "brand"
 
-# Sampled from the source's own background rather than guessed.
-GROUND = (18, 22, 23, 255)
-# How much of the square the mark spans. Enough to read at 48 px, with margin so the mark does
-# not collide with the rounded corners.
-MARK_SPAN = 0.66
-# Proportional corner radius, the usual app-icon treatment, so a dark tile does not sit as a
-# hard-edged square beside the rounded icons Home Assistant shows around it.
-CORNER = 0.18
-# Anything at or above this luminance is artwork; the ground sits near 20.
-INK = 200
+#: How far a pixel must sit from the artwork's own background before it counts as ink, summed
+#: across the channels. Well above the anti-aliasing around the glyph edges and far below the 700
+#: that separates this artwork's near-black ground from its white ink.
+INK_DISTANCE = 90
+
+#: Ink colour per variant. The empty prefix is the light theme, which needs dark ink; ``dark_``
+#: keeps the artwork's own white.
+INK = {"": (17, 17, 17), "dark_": (255, 255, 255)}
+
+ICON_SIZE = 256
 
 
-def extract_mark(source: Image.Image) -> Image.Image:
-    """The monument and its rule, as white-on-transparent, tightly trimmed.
+def keyed(path: Path) -> np.ndarray:
+    """Load the artwork and return an alpha mask with the tile removed.
 
-    Bands of artwork are found by scanning rows, then the wordmark — always the last band, and
-    separated from the rule by a wide gap — is dropped.
+    The background is the **most common opaque colour**, not the corner pixel. This artwork sits
+    on a *rounded* tile, so its corners are already transparent -- reading one would key against
+    nothing and mark the entire tile as ink.
     """
-    grey = source.convert("L")
-    width, height = grey.size
-    pixels = grey.load()
+    image = Image.open(path).convert("RGBA")
+    rgb = np.array(image.convert("RGB")).astype(np.int16)
+    opaque = np.array(image)[:, :, 3] > 200
 
-    rows = [any(pixels[x, y] >= INK for x in range(0, width, 2)) for y in range(height)]
-    bands: list[tuple[int, int]] = []
-    start: int | None = None
-    for y, filled in enumerate(rows):
-        if filled and start is None:
-            start = y
-        elif not filled and start is not None:
-            bands.append((start, y - 1))
-            start = None
-    if start is not None:
-        bands.append((start, height - 1))
-    if len(bands) < 2:
-        raise SystemExit(f"expected at least two bands of artwork, found {len(bands)}")
+    flat = rgb[opaque].reshape(-1, 3)
+    colours, counts = np.unique(flat, axis=0, return_counts=True)
+    tile = colours[counts.argmax()]
 
-    # The mark is everything above the largest vertical gap: monument, then rule, then a wide
-    # space, then the word.
-    gaps = [(bands[i + 1][0] - bands[i][1], i) for i in range(len(bands) - 1)]
-    _, split = max(gaps)
-    top, bottom = bands[0][0], bands[split][1]
-
-    # White where the source is artwork, transparent elsewhere — so the ground's wave texture,
-    # which is noise at this size, does not come along.
-    region = grey.crop((0, top, width, bottom + 1))
-    mask = region.point(lambda v: 255 if v >= INK else 0, mode="L")
-    mark = Image.new("RGBA", region.size, (255, 255, 255, 0))
-    mark.putalpha(mask)
-    mark.paste((255, 255, 255, 255), (0, 0), mask)
-    return mark.crop(mark.getbbox())
+    distance = np.abs(rgb - tile).sum(axis=2)
+    return np.where(opaque & (distance > INK_DISTANCE), 255, 0).astype(np.uint8)
 
 
-def render(mark: Image.Image, size: int) -> Image.Image:
-    span = int(size * MARK_SPAN)
-    scale = min(span / mark.width, span / mark.height)
-    scaled = mark.resize(
-        (max(1, round(mark.width * scale)), max(1, round(mark.height * scale))),
-        Image.LANCZOS,
-    )
+def bounds(alpha: np.ndarray) -> tuple[int, int, int, int]:
+    """Inclusive bounding box of everything opaque."""
+    ys, xs = np.where(alpha > 0)
+    return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
 
-    tile = Image.new("RGBA", (size, size), GROUND)
-    tile.paste(scaled, ((size - scaled.width) // 2, (size - scaled.height) // 2), scaled)
 
-    rounded = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(rounded).rounded_rectangle(
-        (0, 0, size - 1, size - 1), radius=int(size * CORNER), fill=255
-    )
-    tile.putalpha(rounded)
-    return tile
+def resized(alpha: np.ndarray, box: tuple[int, int, int, int], size: tuple[int, int]) -> np.ndarray:
+    """Crop a coverage mask and scale it.
+
+    Only coverage is interpolated -- the ink is a flat colour applied afterwards -- so there is no
+    premultiply/divide round trip to do. The clamp still matters: Lanczos overshoots, and an alpha
+    above 255 or below 0 wraps when cast.
+    """
+    left, top, right, bottom = box
+    crop = Image.fromarray(alpha[top : bottom + 1, left : right + 1], "L")
+    scaled = np.array(crop.resize(size, Image.LANCZOS)).astype(np.float64)
+    return np.clip(scaled, 0, 255).round().astype(np.uint8)
+
+
+def inked(coverage: np.ndarray, colour: tuple[int, int, int]) -> Image.Image:
+    """Paint a flat ink colour through a coverage mask onto transparency."""
+    rgb = np.zeros((*coverage.shape, 3), dtype=np.uint8)
+    rgb[:] = colour
+    return Image.fromarray(np.dstack([rgb, coverage]), "RGBA")
+
+
+def centred(art: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """Place art on a transparent canvas of the given size."""
+    canvas = Image.new("RGBA", size, (0, 0, 0, 0))
+    canvas.paste(art, ((size[0] - art.width) // 2, (size[1] - art.height) // 2), art)
+    return canvas
+
+
+def check_trimmed(path: Path) -> str:
+    """``home-assistant/brands`` requires minimal empty space at the edges.
+
+    The mark spans the canvas in its **longer** dimension, not both. An earlier version of this
+    check demanded both, which is only satisfiable by a mark that is exactly square -- and the
+    obvious way to satisfy it is to scale to fill, which silently stretches the logo. This ink is
+    456x428, so filling a square canvas distorts it by 6.5%. The check now asserts what "minimal
+    empty space" actually means: touching the edges it can touch.
+    """
+    with Image.open(path) as image:
+        width, height = image.size
+        bbox = image.convert("RGBA").getbbox()
+        if bbox is None:
+            return "EMPTY"
+        spans_x = bbox[0] == 0 and bbox[2] == width
+        spans_y = bbox[1] == 0 and bbox[3] == height
+        if spans_x or spans_y:
+            return "trimmed"
+        return f"NOT TRIMMED - content bbox {bbox} inside {image.size}"
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        raise SystemExit(__doc__)
-    source = Image.open(sys.argv[1])
-    source.load()
-    mark = extract_mark(source)
-    print(f"mark extracted: {mark.width}x{mark.height} from {source.width}x{source.height}")
+    if not SOURCE.exists():
+        print(f"{SOURCE} is missing; the brand images are generated from it")
+        return 1
+
+    alpha = keyed(SOURCE)
+    box = bounds(alpha)
+    mark_w, mark_h = box[2] - box[0] + 1, box[3] - box[1] + 1
 
     BRAND_DIR.mkdir(parents=True, exist_ok=True)
-    for name, size in (("icon.png", 256), ("icon@2x.png", 512)):
-        out = BRAND_DIR / name
-        render(mark, size).save(out, "PNG", optimize=True)
-        print(f"wrote {out.relative_to(REPO_ROOT)}  {size}x{size}")
+    for stale in ("logo.png", "logo@2x.png"):
+        (BRAND_DIR / stale).unlink(missing_ok=True)
+
+    written: list[Path] = []
+    for prefix, colour in INK.items():
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            side = ICON_SIZE * scale
+            # Fit the longer edge and centre, rather than scaling to fill: this ink is 456x428,
+            # and filling a square canvas would stretch the logo vertically by 6.5%.
+            fit_w = side if mark_w >= mark_h else round(side * mark_w / mark_h)
+            fit_h = side if mark_h > mark_w else round(side * mark_h / mark_w)
+            art = centred(inked(resized(alpha, box, (fit_w, fit_h)), colour), (side, side))
+            path = BRAND_DIR / f"{prefix}icon{suffix}.png"
+            art.save(path, "PNG", optimize=True)
+            written.append(path)
+
+    print(f"{SOURCE.name}: mark {mark_w}x{mark_h}")
+    for path in sorted(written):
+        with Image.open(path) as check:
+            size = f"{check.size[0]}x{check.size[1]}"
+        print(f"  {path.name:<18} {size:<10} {check_trimmed(path)}")
     return 0
 
 
