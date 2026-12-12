@@ -18,7 +18,7 @@ websockets>=13.0
 # it would otherwise arrive only through pytest-homeassistant-custom-component -- the one
 # dependency that is deliberately unusable on the Windows dev box -- and tests/ is supposed to
 # run anywhere.
-aiohttp>=3.9
+aiohttp>=3.14.5
 
 # A FLOOR, and the number matters. hacs.json asks for Home Assistant 2026.8.0, and Home
 # Assistant 2026.3 and later need Python 3.14.2. With the old `>=0.13` on Python 3.13, pip
