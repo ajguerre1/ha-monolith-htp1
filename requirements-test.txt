@@ -9,7 +9,7 @@
 # reach manifest.json, which stays requirements: [].
 
 pytest>=8.0
-pytest-asyncio>=0.24
+pytest-asyncio>=1.5.0
 ruff>=0.7
 websockets>=13.0
 
