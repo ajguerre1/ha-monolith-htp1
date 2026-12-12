@@ -5,7 +5,7 @@
 # installed in CI (Ubuntu) rather than on the Windows dev box. The vendored htp1 client has
 # no Home Assistant imports and its tests run anywhere.
 #
-# `websockets` is used only by tools/fake-htp1.py, the local fake device. It must never
+# `websockets` is used only by tools/fake_htp1.py, the local fake device. It must never
 # reach manifest.json, which stays requirements: [].
 
 pytest>=8.0
@@ -20,4 +20,10 @@ websockets>=13.0
 # run anywhere.
 aiohttp>=3.9
 
-pytest-homeassistant-custom-component>=0.13
+# A FLOOR, and the number matters. hacs.json asks for Home Assistant 2026.8.0, and Home
+# Assistant 2026.3 and later need Python 3.14.2. With the old `>=0.13` on Python 3.13, pip
+# resolved 0.13.316, which pins homeassistant 2026.2.3, so tests/ha/ ran against a Home
+# Assistant this integration doesn't support. 0.13.363 pins homeassistant 2026.9.0, the floor
+# the ha-controlbyweb-webrelay pilot uses. A floor rather than `==`, so the weekly run still
+# meets new Home Assistant releases; catching those is why it exists.
+pytest-homeassistant-custom-component>=0.13.363

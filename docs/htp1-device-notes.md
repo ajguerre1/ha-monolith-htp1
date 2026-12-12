@@ -122,7 +122,7 @@ The document is not uniform, and 1.13.x is not 2.1.x.
   digits that appear nowhere in the document.
 
   Worth knowing when choosing a key: the unit's own `SerialNumber` is only **three characters**
-  (`314`, `332`), which is distinct within one installation but weak in general.
+  (made-up examples: `123`, `456`), which is distinct within one installation but weak in general.
 - **`/eq/tc` is a bool while `/loudness` and `/bassenhance` are `"off"`/`"on"` strings.** Declare
   a codec per path and warn once on a mismatch rather than guessing from a neighbour.
 - **1.13.x has no `videostat` block at all.** A missing path must disable the feature that needs

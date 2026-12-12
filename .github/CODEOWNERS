@@ -11,6 +11,7 @@
 /.gitleaks.toml      @ajguerre1
 /.gitleaksignore     @ajguerre1
 /.gitattributes      @ajguerre1
+/.gitignore          @ajguerre1
 # Dependency manifests, and the files that set the Home Assistant and HACS versions
 pyproject.toml       @ajguerre1
 requirements*.txt    @ajguerre1
@@ -33,3 +34,11 @@ conftest.py          @ajguerre1
 /custom_components/ha_monolith_htp1/switch.py        @ajguerre1
 /custom_components/ha_monolith_htp1/button.py        @ajguerre1
 /scripts/                                            @ajguerre1
+
+# This project's guards: what keeps a home's layout out of a public issue (diagnostics'
+# TO_REDACT) and out of the fixtures, and the labels that tell sleep from shutdown (a swap in
+# both files still passes the strings diff)
+/custom_components/ha_monolith_htp1/diagnostics.py            @ajguerre1
+/custom_components/ha_monolith_htp1/strings.json              @ajguerre1
+/custom_components/ha_monolith_htp1/translations/en.json      @ajguerre1
+/tests/test_fixtures.py                                       @ajguerre1
