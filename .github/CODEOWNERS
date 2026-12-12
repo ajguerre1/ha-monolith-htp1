@@ -42,3 +42,5 @@ conftest.py          @ajguerre1
 /custom_components/ha_monolith_htp1/strings.json              @ajguerre1
 /custom_components/ha_monolith_htp1/translations/en.json      @ajguerre1
 /tests/test_fixtures.py                                       @ajguerre1
+/tests/test_probe.py                                          @ajguerre1
+/tests/ha/test_diagnostics.py                                 @ajguerre1

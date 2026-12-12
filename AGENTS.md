@@ -32,7 +32,7 @@ This project's critical paths:
 - `scripts/`: `probe_htp1.py` connects to a real unit. It stays read-only, and `tests/test_probe.py` checks that.
 - `manifest.json` and `hacs.json`: they set the integration's dependencies, its version, and the Home Assistant version it needs.
 - `diagnostics.py`, `strings.json` and `translations/en.json`: diagnostics' `TO_REDACT` keeps a home's layout out of public issues, and the strings tell sleep from shutdown (a swap made in both files still passes the strings diff).
-- `.gitignore` and `tests/test_fixtures.py`: they keep `local/`, `scripts/output/` and real captures out of a public history.
+- `.gitignore` and `tests/test_fixtures.py`: they keep `local/`, `scripts/output/` and real captures out of a public history. `tests/test_probe.py` keeps the probe read-only and quiet about the house; `tests/ha/test_diagnostics.py` keeps the redaction honest.
 
 ## Workflow (guide §4)
 
