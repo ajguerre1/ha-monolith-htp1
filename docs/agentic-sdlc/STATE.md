@@ -14,3 +14,4 @@ One row each time the standard or `AGENTS.md` got in the way.
 What adoption left open, each with its issue number.
 
 - #4: volume up and down can step past the maximum volume option.
+- #5: a write queued while a flush is sending waits for the next write.
