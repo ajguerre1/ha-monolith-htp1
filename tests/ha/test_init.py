@@ -27,12 +27,21 @@ async def _setup(hass, entry, client):
         await hass.async_block_till_done()
 
 
+def _device(hass, entry):
+    """The processor's device, by its serial, as the entry registered it.
+
+    Not `async_get_device(identifiers=...)`: Home Assistant deprecates it, since identifiers are
+    no longer unique across config entries, and it raises when a test calls it.
+    """
+    return dr.async_get(hass).async_get_device_by_identifier((DOMAIN, "TESTSN0001"), entry.entry_id)
+
+
 async def test_setup_creates_the_entry_and_device(hass, config_entry, mock_client):
     """AC-30, AC-35."""
     await _setup(hass, config_entry, mock_client)
 
     assert config_entry.state is ConfigEntryState.LOADED
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "TESTSN0001")})
+    device = _device(hass, config_entry)
     assert device is not None
     assert device.manufacturer == "Monoprice"
     assert device.model == "Monolith HTP-1"
@@ -45,7 +54,7 @@ async def test_setup_creates_the_entry_and_device(hass, config_entry, mock_clien
 async def test_the_device_is_named_from_the_unit(hass, config_entry, mock_client):
     """The integration this replaces created no device at all, so nothing had a name."""
     await _setup(hass, config_entry, mock_client)
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "TESTSN0001")})
+    device = _device(hass, config_entry)
     assert device.name == "Test Processor"
 
 

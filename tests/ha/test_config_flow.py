@@ -24,6 +24,19 @@ from custom_components.ha_monolith_htp1.htp1.client import (
 )
 
 PATCH_IDENTITY = "custom_components.ha_monolith_htp1.config_flow._read_identity"
+PATCH_SETUP_ENTRY = "custom_components.ha_monolith_htp1.async_setup_entry"
+
+
+@pytest.fixture(autouse=True)
+def _flow_only():
+    """These tests are about the flow, so the entry it creates or updates is never set up.
+
+    Home Assistant sets up each entry a flow creates or reconfigures, and a real client would
+    then try to reach 10.0.0.1. `pytest-homeassistant-custom-component` fails a test for that
+    attempt even though the socket is blocked; setup has its own tests in `test_init.py`.
+    """
+    with patch(PATCH_SETUP_ENTRY, return_value=True):
+        yield
 
 
 class _Identity:

@@ -50,6 +50,24 @@ async def session(socket_enabled):
         yield client_session
 
 
+@pytest.fixture(autouse=True)
+async def _cancel_aiohttp_heartbeat_after_close():
+    """Cancel the one timer aiohttp leaves behind once a websocket has closed.
+
+    aiohttp 3.14.5's `ClientWebSocketResponse.close()` cancels the heartbeat and then reads the
+    unit's CLOSE reply, and that reply re-arms the heartbeat, which would fire 30 s later on a
+    closed socket. The client owns no timers (it uses tasks), but
+    `pytest-homeassistant-custom-component` fails any test that leaves one. Only aiohttp's
+    heartbeat is cancelled here, so that check still catches any other timer.
+    """
+    yield
+    await asyncio.sleep(0)  # let the CLOSE reply's pending heartbeat reset run first
+    for handle in getattr(asyncio.get_running_loop(), "_scheduled", ()):
+        callback = getattr(handle, "_callback", None)
+        if getattr(callback, "__qualname__", "") == "ClientWebSocketResponse._send_heartbeat":
+            handle.cancel()
+
+
 async def _connected(session, fake: FakeHtp1, **kwargs) -> Htp1Client:
     client = Htp1Client(
         session,
