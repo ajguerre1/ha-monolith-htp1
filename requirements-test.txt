@@ -10,7 +10,7 @@
 
 pytest>=8.0
 pytest-asyncio>=0.24
-ruff>=0.7
+ruff>=0.17.6
 websockets>=13.0
 
 # The vendored client needs aiohttp. Home Assistant ships it, so it is NOT a runtime
