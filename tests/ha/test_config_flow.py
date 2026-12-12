@@ -157,7 +157,7 @@ async def test_reconfigure_refuses_a_different_unit(hass, config_entry):
 
 
 def _discovery(host: str = "10.0.0.1", name: str = "Test Processor") -> ZeroconfServiceInfo:
-    """What the unit actually announces, copied from a live capture.
+    """What the unit actually announces, in the shape of a live capture with made-up values.
 
     Firmware 2.1.2 added the advertisement; the instance name carries a stable per-unit suffix
     that appears nowhere in the MSO document.
@@ -166,9 +166,9 @@ def _discovery(host: str = "10.0.0.1", name: str = "Test Processor") -> Zeroconf
         ip_address=ip_address(host),
         ip_addresses=[ip_address(host)],
         port=80,
-        hostname=f"{name.replace(' ', '-')}-332c15.local.",
+        hostname=f"{name.replace(' ', '-')}-abc123.local.",
         type="_htp1._tcp.local.",
-        name=f"{name.replace(' ', '-')}-332c15._htp1._tcp.local.",
+        name=f"{name.replace(' ', '-')}-abc123._htp1._tcp.local.",
         properties={"model": "HTP-1", "name": name, "swVer": "V2.1.2"},
     )
 

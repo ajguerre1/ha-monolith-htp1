@@ -1,1 +1,35 @@
-* @ajguerre1
+# v3.0 critical lane (agentic-sdlc AGENTIC_SDLC.md §3).
+# GitHub reads this file from the PR's base branch, so a PR can't remove its own owner.
+# A PR that touches a path listed here merges only after ajguerre1 approves it.
+
+# Every repo
+/.github/            @ajguerre1
+/.claude/            @ajguerre1
+/.githooks/          @ajguerre1
+/AGENTS.md           @ajguerre1
+/CLAUDE.md           @ajguerre1
+/.gitleaks.toml      @ajguerre1
+/.gitleaksignore     @ajguerre1
+/.gitattributes      @ajguerre1
+# Dependency manifests, and the files that set the Home Assistant and HACS versions
+pyproject.toml       @ajguerre1
+requirements*.txt    @ajguerre1
+/hacs.json           @ajguerre1
+/custom_components/ha_monolith_htp1/manifest.json  @ajguerre1
+# What gate runs: test config
+conftest.py          @ajguerre1
+
+# This project: the code that sends commands to the processors (power, volume, inputs, sound
+# modes, shutdown), the code that shapes them (the volume ceiling, what "off" means, which unit
+# an entry writes to), and the probe that connects to a real unit
+/custom_components/ha_monolith_htp1/htp1/            @ajguerre1
+/custom_components/ha_monolith_htp1/__init__.py      @ajguerre1
+/custom_components/ha_monolith_htp1/const.py         @ajguerre1
+/custom_components/ha_monolith_htp1/coordinator.py   @ajguerre1
+/custom_components/ha_monolith_htp1/config_flow.py   @ajguerre1
+/custom_components/ha_monolith_htp1/media_player.py  @ajguerre1
+/custom_components/ha_monolith_htp1/number.py        @ajguerre1
+/custom_components/ha_monolith_htp1/select.py        @ajguerre1
+/custom_components/ha_monolith_htp1/switch.py        @ajguerre1
+/custom_components/ha_monolith_htp1/button.py        @ajguerre1
+/scripts/                                            @ajguerre1

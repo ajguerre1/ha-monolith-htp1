@@ -21,7 +21,8 @@ Assistant entity roughly 100 ms later. Nothing polls.
 
 **mDNS depends on firmware.** 2.1.2 added an advertisement and it is real: every unit here
 answers as `_htp1._tcp.local.` on port 80, with `model`, `name` and `swVer` in the TXT record,
-and an instance name like `AVP-Formal-Living-332c15`. Earlier firmware advertises nothing, which
+and an instance name like `Example-Processor-abc123` (made up: the unit's name with hyphens for
+spaces, then a six-hex per-unit suffix). Earlier firmware advertises nothing, which
 is why older notes on this device — including this file's own, until it was checked — say there
 is no mDNS at all. Verify against the firmware in front of you.
 
