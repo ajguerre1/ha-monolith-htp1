@@ -21,7 +21,8 @@ Assistant entity roughly 100 ms later. Nothing polls.
 
 **mDNS depends on firmware.** 2.1.2 added an advertisement and it is real: every unit here
 answers as `_htp1._tcp.local.` on port 80, with `model`, `name` and `swVer` in the TXT record,
-and an instance name like `AVP-Formal-Living-332c15`. Earlier firmware advertises nothing, which
+and an instance name like `Example-Processor-abc123` (made up: the unit's name with hyphens for
+spaces, then a six-hex per-unit suffix). Earlier firmware advertises nothing, which
 is why older notes on this device — including this file's own, until it was checked — say there
 is no mDNS at all. Verify against the firmware in front of you.
 
@@ -121,7 +122,7 @@ The document is not uniform, and 1.13.x is not 2.1.x.
   digits that appear nowhere in the document.
 
   Worth knowing when choosing a key: the unit's own `SerialNumber` is only **three characters**
-  (`314`, `332`), which is distinct within one installation but weak in general.
+  (made-up examples: `123`, `456`), which is distinct within one installation but weak in general.
 - **`/eq/tc` is a bool while `/loudness` and `/bassenhance` are `"off"`/`"on"` strings.** Declare
   a codec per path and warn once on a mismatch rather than guessing from a neighbour.
 - **1.13.x has no `videostat` block at all.** A missing path must disable the feature that needs

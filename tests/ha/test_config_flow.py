@@ -24,6 +24,19 @@ from custom_components.ha_monolith_htp1.htp1.client import (
 )
 
 PATCH_IDENTITY = "custom_components.ha_monolith_htp1.config_flow._read_identity"
+PATCH_SETUP_ENTRY = "custom_components.ha_monolith_htp1.async_setup_entry"
+
+
+@pytest.fixture(autouse=True)
+def _flow_only():
+    """These tests are about the flow, so the entry it creates or updates is never set up.
+
+    Home Assistant sets up each entry a flow creates or reconfigures, and a real client would
+    then try to reach 10.0.0.1. `pytest-homeassistant-custom-component` fails a test for that
+    attempt even though the socket is blocked; setup has its own tests in `test_init.py`.
+    """
+    with patch(PATCH_SETUP_ENTRY, return_value=True):
+        yield
 
 
 class _Identity:
@@ -157,7 +170,7 @@ async def test_reconfigure_refuses_a_different_unit(hass, config_entry):
 
 
 def _discovery(host: str = "10.0.0.1", name: str = "Test Processor") -> ZeroconfServiceInfo:
-    """What the unit actually announces, copied from a live capture.
+    """What the unit actually announces, in the shape of a live capture with made-up values.
 
     Firmware 2.1.2 added the advertisement; the instance name carries a stable per-unit suffix
     that appears nowhere in the MSO document.
@@ -166,9 +179,9 @@ def _discovery(host: str = "10.0.0.1", name: str = "Test Processor") -> Zeroconf
         ip_address=ip_address(host),
         ip_addresses=[ip_address(host)],
         port=80,
-        hostname=f"{name.replace(' ', '-')}-332c15.local.",
+        hostname=f"{name.replace(' ', '-')}-abc123.local.",
         type="_htp1._tcp.local.",
-        name=f"{name.replace(' ', '-')}-332c15._htp1._tcp.local.",
+        name=f"{name.replace(' ', '-')}-abc123._htp1._tcp.local.",
         properties={"model": "HTP-1", "name": name, "swVer": "V2.1.2"},
     )
 
