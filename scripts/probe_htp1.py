@@ -32,7 +32,9 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT))
+# Appended, not put first: the standard library and installed packages must win over any file at
+# the root, which tests/test_probe.py, a guard, would otherwise load.
+sys.path.append(str(REPO_ROOT))
 
 
 def _stub_parent_packages() -> None:

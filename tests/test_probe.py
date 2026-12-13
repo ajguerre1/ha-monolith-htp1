@@ -67,8 +67,9 @@ def test_the_probe_imports_without_home_assistant():
         print("ok")
         """
     )
+    # -P keeps the repo root (the cwd) off the child's sys.path, so no file there loads into it.
     result = subprocess.run(
-        [sys.executable, "-c", program],
+        [sys.executable, "-P", "-c", program],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

@@ -20,12 +20,21 @@ import types
 from pathlib import Path
 
 import pytest
+
+# Appended, not put first: the standard library and installed packages must win over any file in
+# these folders, or a new one there could load itself into a guard's process. The guards run with
+# --import-mode=importlib, which puts nothing on sys.path, so this folder is added here for
+# support.py.
+_TESTS = str(Path(__file__).resolve().parent)
+if _TESTS not in sys.path:
+    sys.path.append(_TESTS)
+
 from support import DOMAIN, REPO_ROOT, home_assistant_available
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+    sys.path.append(str(REPO_ROOT))
 
 HA_AVAILABLE = home_assistant_available()
 
