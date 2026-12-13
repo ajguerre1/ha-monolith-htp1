@@ -15,8 +15,12 @@ This project follows agentic SDLC v3.0 (`ajguerre1/agentic-sdlc`, `AGENTIC_SDLC.
 pip install --upgrade ruff pytest pytest-asyncio pytest-socket aiohttp websockets
 ruff check .
 ruff format --check .
+pytest -c pyproject.toml -p no:cacheprovider tests/test_fixtures.py -v
+pytest -c pyproject.toml -p no:cacheprovider tests/test_probe.py -v
 pytest tests/ --ignore=tests/ha
 ```
+
+The guards run first, each alone, in a process of its own (guide §3): every file that process loads is critical, and `-c pyproject.toml` keeps a config file elsewhere, such as `tests/pytest.ini`, from replacing the project's. CI also runs `tests/ha/test_diagnostics.py` that way, before the full suite.
 
 `tests/ha/` imports Home Assistant, which can't be imported on Windows (`homeassistant.runner` imports the POSIX-only `fcntl`), so it runs in CI only (`pip install -r requirements-test.txt`, then `pytest tests/`). CI also checks that `strings.json` and `translations/en.json` are identical, and runs hassfest and HACS validation. CI installs the latest ruff, so upgrade yours before trusting a local run.
 
@@ -33,6 +37,7 @@ This project's critical paths:
 - `manifest.json` and `hacs.json`: they set the integration's dependencies, its version, and the Home Assistant version it needs.
 - `diagnostics.py`, `strings.json` and `translations/en.json`: diagnostics' `TO_REDACT` keeps a home's layout out of public issues, and the strings tell sleep from shutdown (a swap made in both files still passes the strings diff).
 - `.gitignore` and `tests/test_fixtures.py`: they keep `local/`, `scripts/output/` and real captures out of a public history. `tests/test_probe.py` keeps the probe read-only and quiet about the house; `tests/ha/test_diagnostics.py` keeps the redaction honest.
+- What those three guards' processes load: `tests/support.py` (every guard), `entity.py` and `sensor.py` (the diagnostics test sets up the whole integration), and `tests/fixtures/mso_modern.json`, where the probe and diagnostics tests get the strings they look for.
 
 ## Workflow (guide §4)
 
