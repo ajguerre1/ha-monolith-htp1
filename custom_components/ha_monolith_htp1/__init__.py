@@ -64,14 +64,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: Htp1ConfigEntry) -> bool
 
     # From here the client holds a socket. Home Assistant does not call async_unload_entry for
     # a setup that raised, and it retries on a backoff — so anything that fails below must hand
-    # the session back, or every attempt leaks one to a unit with a finite number of them.
+    # the session back, or every attempt leaks one to a unit with a finite number of them. A
+    # cancelled setup too, so BaseException: CancelledError is not an Exception. When this task
+    # is being cancelled, the stop tears down and then raises the cancellation itself, so the
+    # setup ends cancelled either way. An error with no cancellation behind it is re-raised.
     try:
         coordinator = Htp1Coordinator(hass, entry, client)
         entry.runtime_data = Htp1Runtime(client=client, coordinator=coordinator)
         coordinator.async_set_updated_data(client.mirror)
         _register_device(hass, entry, client)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    except Exception:
+    except BaseException:
         await client.async_stop()
         raise
 

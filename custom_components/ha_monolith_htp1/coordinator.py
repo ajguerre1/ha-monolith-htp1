@@ -58,9 +58,18 @@ class Htp1Coordinator(DataUpdateCoordinator[MsoMirror]):
     # -- lifecycle -----------------------------------------------------------------------
 
     async def async_shutdown(self) -> None:
+        """Stop the client, then shut the coordinator itself down, however the stop ends.
+
+        The client's stop raises a cancellation of its caller once its own teardown has run, so
+        the parent's shutdown is in a `finally`. It cancels the debouncer and makes the
+        coordinator ignore later refreshes. It never suspends, so a cancellation already on its
+        way out can't stop it partway, and that cancellation still propagates.
+        """
         self._unsubscribe()
-        await self.client.async_stop()
-        await super().async_shutdown()
+        try:
+            await self.client.async_stop()
+        finally:
+            await super().async_shutdown()
 
     async def _async_update_data(self) -> MsoMirror:
         """Re-request the document.
