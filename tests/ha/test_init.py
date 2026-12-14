@@ -3,11 +3,13 @@
 The failure that matters most here is not a crash. It is a setup that fails *after* the client
 has a socket: Home Assistant does not call `async_unload_entry` for a setup that raised, and it
 retries on a backoff, so every attempt would leak a session to a unit that has a finite number
-of them. `test_a_failed_setup_closes_the_client` is what keeps that closed.
+of them. `test_a_failed_setup_closes_the_client` and `test_a_cancelled_setup_stops_the_client` are
+what keep that closed.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from unittest.mock import patch
 
@@ -16,10 +18,26 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 
+from custom_components.ha_monolith_htp1 import async_setup_entry
 from custom_components.ha_monolith_htp1.const import DOMAIN
 from custom_components.ha_monolith_htp1.htp1.client import Htp1ConnectionError
 
 PATCH_CLIENT = "custom_components.ha_monolith_htp1.Htp1Client"
+
+
+async def _stop_like_the_client() -> None:
+    """The real client's stop, as its caller sees it.
+
+    Since #20 it tears down, then raises a cancellation of its caller rather than returning.
+    """
+    task = asyncio.current_task()
+    if task is not None and task.cancelling() > 0:
+        raise asyncio.CancelledError
+
+
+async def _wait_until_cancelled(started: asyncio.Event) -> None:
+    started.set()
+    await asyncio.Event().wait()
 
 
 async def _setup(hass, entry, client):
@@ -87,6 +105,44 @@ async def test_a_failed_setup_closes_the_client(hass, config_entry, mock_client)
     mock_client.async_stop.assert_awaited()
 
 
+@pytest.mark.parametrize(
+    "stop",
+    [
+        pytest.param(None, id="the stop returns"),
+        pytest.param(_stop_like_the_client, id="the stop hands the cancellation on"),
+    ],
+)
+async def test_a_cancelled_setup_stops_the_client(hass, config_entry, mock_client, stop):
+    """AC-50, issue #21. A setup cancelled during the platform forward stops the client.
+
+    `CancelledError` is not an `Exception`, so a handler for errors alone left the socket open
+    and the supervisor running. The setup still ends cancelled, whether the stop returns or
+    raises the cancellation itself, as the real client's does.
+
+    Called directly, not through `hass.config_entries.async_setup`. After a setup that didn't
+    succeed, Home Assistant runs the entry's on-unload callbacks, and the coordinator registers
+    its own shutdown there, which stops the client later and would hide the gap in this handler.
+    """
+    mock_client.async_stop.side_effect = stop
+    forwarding = asyncio.Event()
+
+    async def forward_until_cancelled(*_args) -> None:
+        await _wait_until_cancelled(forwarding)
+
+    with (
+        patch(PATCH_CLIENT, return_value=mock_client),
+        patch.object(hass.config_entries, "async_forward_entry_setups", forward_until_cancelled),
+    ):
+        setup = asyncio.create_task(async_setup_entry(hass, config_entry))
+        await forwarding.wait()
+        setup.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await setup
+
+    assert setup.cancelled() is True
+    mock_client.async_stop.assert_awaited_once()
+
+
 async def test_unload_stops_the_client(hass, config_entry, mock_client):
     """AC-33."""
     await _setup(hass, config_entry, mock_client)
@@ -96,6 +152,36 @@ async def test_unload_stops_the_client(hass, config_entry, mock_client):
 
     assert config_entry.state is ConfigEntryState.NOT_LOADED
     mock_client.async_stop.assert_awaited()
+
+
+async def test_a_cancelled_stop_still_shuts_the_coordinator_down(hass, config_entry, mock_client):
+    """AC-51, issue #21. A cancelled stop still runs the coordinator's own shutdown.
+
+    Since #20 the client's stop passes a cancellation of its caller on, after its teardown. The
+    coordinator awaited it before `DataUpdateCoordinator.async_shutdown`, so a cancelled stop
+    skipped that, and the coordinator went on taking refreshes. The shutdown still ends
+    cancelled.
+    """
+    await _setup(hass, config_entry, mock_client)
+    coordinator = config_entry.runtime_data.coordinator
+    stopping = asyncio.Event()
+
+    async def stop_until_cancelled() -> None:
+        await _wait_until_cancelled(stopping)
+
+    mock_client.async_stop.side_effect = stop_until_cancelled
+    shutdown = asyncio.create_task(coordinator.async_shutdown())
+    await stopping.wait()
+    shutdown.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await shutdown
+    mock_client.async_stop.side_effect = None
+
+    assert shutdown.cancelled() is True
+    # What the parent's shutdown does: from then on, the coordinator ignores a refresh.
+    mock_client.async_refresh.reset_mock()
+    await coordinator.async_refresh()
+    mock_client.async_refresh.assert_not_awaited()
 
 
 async def test_the_coordinator_does_not_poll(hass, config_entry, mock_client):
