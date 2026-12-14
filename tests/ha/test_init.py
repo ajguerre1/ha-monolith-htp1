@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 
-from custom_components.ha_monolith_htp1 import async_setup_entry
+from custom_components.ha_monolith_htp1 import async_setup_entry, async_unload_entry
 from custom_components.ha_monolith_htp1.const import DOMAIN
 from custom_components.ha_monolith_htp1.htp1.client import Htp1ConnectionError
 
@@ -53,6 +53,13 @@ def _device(hass, entry):
     no longer unique across config entries, and it raises when a test calls it.
     """
     return dr.async_get(hass).async_get_device_by_identifier((DOMAIN, "TESTSN0001"), entry.entry_id)
+
+
+async def _assert_the_coordinator_is_shut_down(coordinator, mock_client) -> None:
+    """What the parent's shutdown does: from then on, the coordinator ignores a refresh."""
+    mock_client.async_refresh.reset_mock()
+    await coordinator.async_refresh()
+    mock_client.async_refresh.assert_not_awaited()
 
 
 async def test_setup_creates_the_entry_and_device(hass, config_entry, mock_client):
@@ -154,6 +161,71 @@ async def test_unload_stops_the_client(hass, config_entry, mock_client):
     mock_client.async_stop.assert_awaited()
 
 
+@pytest.mark.parametrize(
+    "stop",
+    [
+        pytest.param(None, id="the stop returns"),
+        pytest.param(_stop_like_the_client, id="the stop hands the cancellation on"),
+    ],
+)
+async def test_a_cancelled_unload_stops_the_client(hass, config_entry, mock_client, stop):
+    """AC-52, issue #25. An unload cancelled during the platform unload stops the client.
+
+    Home Assistant cancels an unload that runs too long, and it runs the entry's on-unload
+    callbacks, where the coordinator registers its own shutdown, only after an unload that
+    returned. So nothing else stops the client: it kept its socket and its supervisor until
+    the next setup or a restart. The unload still ends cancelled, whether the stop returns or
+    raises the cancellation itself, as the real client's does.
+
+    Called directly, like the cancelled setup's test, so the task this cancels is the unload
+    itself, and the cancellation can be seen to come out of it.
+    """
+    await _setup(hass, config_entry, mock_client)
+    coordinator = config_entry.runtime_data.coordinator
+    mock_client.async_stop.side_effect = stop
+    unloading = asyncio.Event()
+
+    async def unload_until_cancelled(*_args) -> bool:
+        await _wait_until_cancelled(unloading)
+        return True
+
+    with patch.object(hass.config_entries, "async_unload_platforms", unload_until_cancelled):
+        unload = asyncio.create_task(async_unload_entry(hass, config_entry))
+        await unloading.wait()
+        unload.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await unload
+
+    assert unload.cancelled() is True
+    mock_client.async_stop.assert_awaited_once()
+    mock_client.async_stop.side_effect = None
+    await _assert_the_coordinator_is_shut_down(coordinator, mock_client)
+
+
+async def test_a_failed_unload_stops_the_client(hass, config_entry, mock_client):
+    """AC-52, issue #25. An unload whose platform unload raises stops the client too.
+
+    Home Assistant logs the error and marks the entry as failed to unload, without running its
+    on-unload callbacks, so this was the same leak as a cancelled unload. The error comes out
+    of the unload unchanged.
+    """
+    await _setup(hass, config_entry, mock_client)
+    coordinator = config_entry.runtime_data.coordinator
+
+    with (
+        patch.object(
+            hass.config_entries,
+            "async_unload_platforms",
+            AsyncMock(side_effect=RuntimeError("boom")),
+        ),
+        pytest.raises(RuntimeError, match="boom"),
+    ):
+        await async_unload_entry(hass, config_entry)
+
+    mock_client.async_stop.assert_awaited_once()
+    await _assert_the_coordinator_is_shut_down(coordinator, mock_client)
+
+
 async def test_a_cancelled_stop_still_shuts_the_coordinator_down(hass, config_entry, mock_client):
     """AC-51, issue #21. A cancelled stop still runs the coordinator's own shutdown.
 
@@ -178,10 +250,7 @@ async def test_a_cancelled_stop_still_shuts_the_coordinator_down(hass, config_en
     mock_client.async_stop.side_effect = None
 
     assert shutdown.cancelled() is True
-    # What the parent's shutdown does: from then on, the coordinator ignores a refresh.
-    mock_client.async_refresh.reset_mock()
-    await coordinator.async_refresh()
-    mock_client.async_refresh.assert_not_awaited()
+    await _assert_the_coordinator_is_shut_down(coordinator, mock_client)
 
 
 async def test_the_coordinator_does_not_poll(hass, config_entry, mock_client):

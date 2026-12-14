@@ -93,6 +93,7 @@ because its gaps are visible in the live system today:
 | AC-49 | Every write to `/volume` lands inside the unit's range and under the volume limit, a set and a step alike. A level of 0..1 maps onto the unit's whole range, and the limit only cuts off the top. A step never moves against its direction; a set is refused when the limit is below the unit's minimum | `test_the_volume_ceiling_limits_what_is_sent`, `test_the_volume_limit_only_cuts_off_the_top`, `test_a_volume_step_obeys_the_volume_limit`, `test_a_volume_limit_below_the_bottom_refuses_a_set`, `test_a_step_stays_inside_the_range_and_never_reverses` |
 | AC-50 | A setup cancelled after the client has started, during the platform forward, stops the client itself and still ends cancelled, whether the stop returns or passes the cancellation on | `test_a_cancelled_setup_stops_the_client` |
 | AC-51 | The coordinator's shutdown runs `DataUpdateCoordinator.async_shutdown` even when the client's stop passes a cancellation on, and still ends cancelled | `test_a_cancelled_stop_still_shuts_the_coordinator_down` |
+| AC-52 | An unload whose platform unload raises, a cancellation included, shuts the coordinator down and so stops the client, then ends as it would have: cancelled, whether the stop returns or passes the cancellation on, or with the original error | `test_a_cancelled_unload_stops_the_client`, `test_a_failed_unload_stops_the_client` |
 
 ## Constraints & Assumptions
 
