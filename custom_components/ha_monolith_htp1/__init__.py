@@ -84,9 +84,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: Htp1ConfigEntry) -> bool
 
 async def async_unload_entry(hass: HomeAssistant, entry: Htp1ConfigEntry) -> bool:
     """Stop the client and let go of the socket."""
-    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    coordinator = entry.runtime_data.coordinator
+    # Home Assistant runs the entry's on-unload callbacks, where the coordinator registers its
+    # own shutdown, only after an unload that returned True. So an unload that raises, or that
+    # Home Assistant cancels for running too long, would leave the client holding its socket and
+    # its supervisor until the next setup or a restart: it is stopped here, then the unload ends
+    # as it would have. BaseException, as in setup: CancelledError is not an Exception. When
+    # this task is being cancelled, the client's stop tears down and then raises the
+    # cancellation itself, and the coordinator still finishes its own shutdown, so the unload
+    # ends cancelled either way. An error with no cancellation behind it is re-raised.
+    try:
+        unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    except BaseException:
+        await coordinator.async_shutdown()
+        raise
+    # Platforms that report they didn't unload still hold entities that follow the client, and
+    # Home Assistant keeps the entry as failed to unload until a restart, so the client stays.
     if unloaded:
-        await entry.runtime_data.coordinator.async_shutdown()
+        await coordinator.async_shutdown()
     return unloaded
 
 
