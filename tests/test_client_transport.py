@@ -29,11 +29,13 @@ from fakes import (
     FakeSession,
     FakeWebSocket,
     RecordingSleeper,
+    SlowToStopWebSocket,
     text,
 )
 
 from custom_components.ha_monolith_htp1.htp1 import client as client_module
 from custom_components.ha_monolith_htp1.htp1.client import (
+    DEFAULT_FLUSH_DELAY,
     Htp1Client,
     Htp1ConnectionError,
     Htp1TimeoutError,
@@ -218,6 +220,152 @@ async def test_stop_leaves_no_task_running():
     await client.async_stop()
     await asyncio.sleep(0)
     assert not [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.done()]
+
+
+# --------------------------------------------------------------------------------------
+# A stop whose caller is cancelled
+# --------------------------------------------------------------------------------------
+
+
+async def _slow_to_stop(
+    on_cancel: FakeMessage | None = None,
+) -> tuple[Htp1Client, SlowToStopWebSocket, RecordingSleeper, list[asyncio.Task | None]]:
+    """A started client with a write queued, whose read loop is slow to give up.
+
+    Also returns the tasks that ran a teardown, in order. The read loop's task runs one as it
+    ends, so the end state alone can't show that the stop's own teardown ran too.
+    """
+    socket = SlowToStopWebSocket([text(DOCUMENT)], on_cancel=on_cancel)
+    # The flush window is held open, so the write stays queued until a teardown drops it.
+    sleeper = RecordingSleeper(hold={DEFAULT_FLUSH_DELAY})
+    client = _client(FakeSession([socket]), allow_writes=True, sleep=sleeper)
+    await client.async_start()
+    await client.async_write("/volume", -30)
+    assert client.optimistic("/volume") == -30, "the write should be waiting in the queue"
+
+    torn_down_by: list[asyncio.Task | None] = []
+    teardown = client._teardown
+
+    async def recorded_teardown() -> None:
+        torn_down_by.append(asyncio.current_task())
+        await teardown()
+
+    client._teardown = recorded_teardown
+    return client, socket, sleeper, torn_down_by
+
+
+async def _stopping(socket: SlowToStopWebSocket, stop) -> asyncio.Task:
+    """Run `stop` in a task of its own, and return once it is waiting for the read loop."""
+    stopper = asyncio.create_task(stop())
+    await socket.cancelled.wait()
+    assert not stopper.done()
+    return stopper
+
+
+async def _assert_torn_down(
+    client: Htp1Client, socket: SlowToStopWebSocket, sleeper: RecordingSleeper
+) -> None:
+    """The teardown ran: the queued write was dropped (invariant 6), and the socket is shut."""
+    assert client.optimistic("/volume") == -25, "the queued write must be dropped, not kept"
+    assert client.connected is False
+    assert socket.closed is True
+    # The window can close now. There must be nothing left for it to send.
+    sleeper.release(DEFAULT_FLUSH_DELAY)
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not [m for m in socket.sent if m.startswith("changemso")]
+
+
+async def test_a_stop_passes_on_a_cancellation_of_its_caller():
+    """AC-23. Home Assistant cancels an unload or a shutdown step that runs too long.
+
+    That cancellation reaches the `await` where the stop waits for its read loop to finish, as
+    the same exception the read loop ends with. It must still reach the caller, after the
+    teardown has dropped the queued write and closed the socket.
+    """
+    client, socket, sleeper, torn_down_by = await _slow_to_stop()
+    stopper = await _stopping(socket, client.async_stop)
+
+    stopper.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await stopper
+
+    assert stopper.cancelled() is True
+    assert stopper in torn_down_by, "the stop's own teardown must run, cancelled or not"
+    await _assert_torn_down(client, socket, sleeper)
+
+
+async def test_a_deadline_around_a_stop_still_expires():
+    """AC-23. `asyncio.timeout`, which Home Assistant bounds its steps with, cancels to expire.
+
+    A stop that swallowed that cancellation ended its block normally, so the timeout raised
+    nothing and the caller never learned its deadline had passed.
+    """
+    client, socket, sleeper, torn_down_by = await _slow_to_stop()
+    deadline = asyncio.timeout(None)
+
+    async def stop_by_the_deadline() -> None:
+        async with deadline:
+            await client.async_stop()
+
+    stopper = await _stopping(socket, stop_by_the_deadline)
+    deadline.reschedule(asyncio.get_running_loop().time())  # due now: it expires at once
+
+    with pytest.raises(TimeoutError):
+        await stopper
+
+    assert stopper in torn_down_by, "the stop's own teardown must run, cancelled or not"
+    await _assert_torn_down(client, socket, sleeper)
+
+
+async def test_a_stop_passes_on_a_cancellation_the_read_loop_absorbed():
+    """AC-23. asyncio hands a cancellation of the caller on to the task it is waiting for.
+
+    A read loop that absorbs it and ends normally leaves the `await` with nothing to raise.
+    Only `cancelling()` still shows that the caller was cancelled, and the stop must act on it.
+    """
+    client, socket, sleeper, torn_down_by = await _slow_to_stop(on_cancel=CLOSED)
+    stopper = await _stopping(socket, client.async_stop)
+
+    stopper.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await stopper
+
+    assert stopper.cancelled() is True
+    assert stopper in torn_down_by, "the stop's own teardown must run, cancelled or not"
+    await _assert_torn_down(client, socket, sleeper)
+
+
+async def test_a_plain_stop_of_a_slow_read_loop_returns_and_stays_idempotent():
+    """AC-23. The read loop's own CancelledError, from the stop's cancel, is not the caller's."""
+    client, socket, sleeper, _ = await _slow_to_stop()
+    stopper = await _stopping(socket, client.async_stop)
+
+    socket.let_go()
+    await stopper
+
+    assert stopper.cancelled() is False
+    await client.async_stop()
+    assert client.reconnecting is False
+    await _assert_torn_down(client, socket, sleeper)
+
+
+async def test_a_stop_ignores_an_error_the_read_loop_dies_of():
+    """AC-23. Deliberately: the read loop has stopped, and that is all a stop is for.
+
+    Here it is cancelled mid-document and the link drops with it. The half a document doesn't
+    decode, and asking for the document again fails on the dead socket.
+    """
+    client, socket, sleeper, _ = await _slow_to_stop(on_cancel=text('mso {"volume":'))
+    supervisor = client._task
+    stopper = await _stopping(socket, client.async_stop)
+
+    socket.let_go()
+    await stopper
+
+    assert stopper.cancelled() is False
+    assert isinstance(supervisor.exception(), Htp1ConnectionError)
+    await _assert_torn_down(client, socket, sleeper)
 
 
 # --------------------------------------------------------------------------------------

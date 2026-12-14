@@ -68,6 +68,48 @@ class FakeWebSocket:
         self._gate.set()
 
 
+class SlowToStopWebSocket(FakeWebSocket):
+    """A socket whose `receive()`, once cancelled, takes its time to give up.
+
+    The read loop waits in `receive()`. When it is cancelled there, this socket sets
+    `cancelled` and waits for `let_go()` before passing the cancellation on, like a real
+    socket that is still closing when its reader is cancelled. All that time, whatever stopped
+    the read loop is still waiting for it, so a test can cancel that waiter mid-wait.
+
+    `on_cancel` is for a reader that doesn't pass its cancellation on. Instead of raising, the
+    link drops and `receive()` returns that message. asyncio hands a cancellation of the waiter
+    on to the task it waits for, so this reader swallows that one too.
+    """
+
+    def __init__(
+        self, incoming: list[FakeMessage] | None = None, *, on_cancel: FakeMessage | None = None
+    ) -> None:
+        super().__init__(incoming)
+        self.hold_open = True
+        self.cancelled = asyncio.Event()
+        self._let_go = asyncio.Event()
+        self._on_cancel = on_cancel
+
+    def let_go(self) -> None:
+        """Let a cancelled `receive()` finish giving up."""
+        self._let_go.set()
+
+    async def receive(self) -> FakeMessage:
+        try:
+            return await super().receive()
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            try:
+                await self._let_go.wait()
+            except asyncio.CancelledError:
+                if self._on_cancel is None:
+                    raise
+            if self._on_cancel is None:
+                raise
+            self.closed = True
+            return self._on_cancel
+
+
 class _Connection:
     """What `ws_connect` returns: an async context manager yielding the socket."""
 
