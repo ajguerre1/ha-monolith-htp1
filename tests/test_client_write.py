@@ -26,7 +26,12 @@ import json
 import pytest
 from fakes import FakeSession, FakeWebSocket, RecordingSleeper, text
 
-from custom_components.ha_monolith_htp1.htp1.client import Htp1Client, Htp1WriteError
+from custom_components.ha_monolith_htp1.htp1.client import (
+    DEFAULT_FLUSH_DELAY,
+    DEFAULT_RECONCILE_DELAY,
+    Htp1Client,
+    Htp1WriteError,
+)
 
 DOCUMENT = (
     'mso {"volume":-25,"muted":false,"powerIsOn":true,"loudness":"off",'
@@ -258,6 +263,88 @@ async def test_only_replace_operations_are_emitted():
     await _settle()
     for change in _changes(socket):
         assert all(op["op"] == "replace" for op in change)
+    await client.async_stop()
+
+
+# --------------------------------------------------------------------------------------
+# Writes made while a flush is sending
+# --------------------------------------------------------------------------------------
+
+
+class _SlowSocket(FakeWebSocket):
+    """A socket whose first `changemso` waits in `send_str` until the test releases it."""
+
+    def __init__(self, incoming: list) -> None:
+        super().__init__(incoming)
+        self.sending = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def send_str(self, payload: str) -> None:
+        if payload.startswith("changemso ") and not self.release.is_set():
+            self.sending.set()
+            await self.release.wait()
+        await super().send_str(payload)
+
+
+async def _started_slow() -> tuple[Htp1Client, _SlowSocket, RecordingSleeper]:
+    socket = _SlowSocket([text(DOCUMENT)])
+    socket.hold_open = True
+    # The reconcile watchdog is held, so a rollback can't change what the guard sees.
+    sleeper = RecordingSleeper(hold={DEFAULT_RECONCILE_DELAY})
+    client = Htp1Client(
+        FakeSession([socket]),
+        "10.0.0.1",
+        seed="test",
+        allow_writes=True,
+        sleep=sleeper,
+    )
+    await client.async_start()
+    return client, socket, sleeper
+
+
+async def test_a_write_queued_during_a_send_goes_out_in_the_next_window():
+    """AC-22, issue #5. A flush that is sending must not strand what arrives meanwhile.
+
+    The queue is swapped out before the send, so a write made during `send_str` lands in a
+    fresh queue. Nothing used to flush it: the running flush task wasn't done, so no new one
+    was scheduled, and the running one ended without looking again.
+    """
+    client, socket, sleeper = await _started_slow()
+    await client.async_write("/volume", -30)
+    await asyncio.wait_for(socket.sending.wait(), 5)
+
+    await client.async_write("/muted", True)
+    socket.release.set()
+    await _settle()
+
+    assert _changes(socket) == [
+        [{"op": "replace", "path": "/volume", "value": -30}],
+        [{"op": "replace", "path": "/muted", "value": True}],
+    ]
+    assert sleeper.delays.count(DEFAULT_FLUSH_DELAY) == 2, "each message waits out a window"
+    await client.async_stop()
+
+
+async def test_a_value_being_sent_counts_as_already_there():
+    """AC-22, issue #5. During `send_str` the value has left the queue and isn't pending yet.
+
+    The guard used to fall back to the mirror then, so the same value written again was queued
+    and later sent a second time with the next write.
+    """
+    client, socket, _ = await _started_slow()
+    await client.async_write("/volume", -30)
+    await asyncio.wait_for(socket.sending.wait(), 5)
+
+    await client.async_write("/volume", -30)
+    socket.release.set()
+    await _settle()
+    await client.async_write("/muted", True)
+    await _settle()
+
+    assert _changes(socket) == [
+        [{"op": "replace", "path": "/volume", "value": -30}],
+        [{"op": "replace", "path": "/muted", "value": True}],
+    ]
     await client.async_stop()
 
 

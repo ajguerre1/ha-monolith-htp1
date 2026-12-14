@@ -117,6 +117,7 @@ has a passing test**, not when the code looks right.
 | AC-19 | The package imports no Home Assistant | `test_the_client_package_imports_no_home_assistant` |
 | AC-20 | A write attempted while disconnected raises rather than queueing silently; see Q6 | `test_writing_while_disconnected_raises` |
 | AC-21 | The probe script never constructs a write-enabled client and never calls a write method | `test_the_probe_never_mentions_allow_writes`, `test_the_probe_never_calls_a_write_method` |
+| AC-22 | A write queued while a flush is sending goes out once the send ends, after a window of its own; a value being sent counts as already there | `test_a_write_queued_during_a_send_goes_out_in_the_next_window`, `test_a_value_being_sent_counts_as_already_there` |
 
 **Performance:** applying a `msoupdate` for an untracked path (e.g. `/status/raw/...`) must not
 walk the document — a dict lookup and at most two anchored regex matches. The ~47 KB `mso`

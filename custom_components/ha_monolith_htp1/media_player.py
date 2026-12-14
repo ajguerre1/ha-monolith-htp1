@@ -176,18 +176,8 @@ class Htp1MediaPlayer(Htp1Entity, MediaPlayerEntity):
         await self._step_volume(-1)
 
     async def _step_volume(self, delta: int) -> None:
-        """Step in whole dB.
-
-        The unit has no relative volume verb, so a step is read-modify-write. Working in dB
-        rather than in fractions means a step is exactly one dB rather than whatever a fraction
-        happens to round to.
-        """
-        current = self.coordinator.optimistic("/volume")
-        volume_range = self.coordinator.volume_range
-        if current is None or volume_range is None:
-            return
-        low, high = volume_range
-        await self.coordinator.async_write("/volume", int(max(low, min(high, current + delta))))
+        """Step in whole dB, under the volume limit like any other volume write."""
+        await self.coordinator.async_step_volume(delta)
 
     async def async_mute_volume(self, mute: bool) -> None:
         await self.coordinator.async_write("/muted", mute)
