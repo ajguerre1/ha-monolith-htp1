@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +29,7 @@ from .const import (
     POWER_OFF_NOTHING,
     SETUP_TIMEOUT,
 )
-from .htp1 import MsoMirror, fraction_to_db
+from .htp1 import MsoMirror, fraction_to_db, step_db
 from .htp1.client import Htp1Client, Htp1Error
 
 if TYPE_CHECKING:
@@ -125,6 +126,21 @@ class Htp1Coordinator(DataUpdateCoordinator[MsoMirror]):
             return None
         return float(low), float(high)
 
+    @property
+    def writable_volume_range(self) -> tuple[float, float] | None:
+        """Where a write to `/volume` may land: the unit's own range, under the volume limit.
+
+        A set and a step both write inside it, so neither can pass the limit.
+        """
+        volume_range = self.volume_range
+        if volume_range is None:
+            return None
+        low, high = volume_range
+        ceiling = self.config_entry.options.get(CONF_MAX_VOLUME_DB)
+        if ceiling is not None:
+            high = min(high, float(ceiling))
+        return low, high
+
     # -- commands ------------------------------------------------------------------------
 
     async def async_set_volume_fraction(self, fraction: float) -> None:
@@ -133,14 +149,30 @@ class Htp1Coordinator(DataUpdateCoordinator[MsoMirror]):
         The ceiling is applied to what we *send*, not to how the level is derived, so the
         reported position still matches the unit's own display.
         """
-        volume_range = self.volume_range
+        volume_range = self.writable_volume_range
         if volume_range is None:
             raise HomeAssistantError(f"{self.client.host} has not reported its volume range")
         low, high = volume_range
-        ceiling = self.config_entry.options.get(CONF_MAX_VOLUME_DB)
-        if ceiling is not None:
-            high = min(high, float(ceiling))
+        if math.floor(high) < math.ceil(low):
+            raise HomeAssistantError(
+                f"the volume limit is below the lowest volume {self.client.host} accepts"
+            )
         await self._write("/volume", fraction_to_db(fraction, low, high))
+
+    async def async_step_volume(self, delta: int) -> None:
+        """Step the volume by whole dB, inside the same range a set writes to.
+
+        The unit has no relative volume verb, so a step is read-modify-write. Working in dB
+        rather than in fractions means a step is exactly one dB rather than whatever a fraction
+        happens to round to. A step that would go nowhere, or backwards, writes nothing.
+        """
+        current = self.optimistic("/volume")
+        volume_range = self.writable_volume_range
+        if current is None or volume_range is None:
+            return
+        target = step_db(current, delta, *volume_range)
+        if target is not None:
+            await self._write("/volume", target)
 
     async def async_set_power(self, on: bool) -> None:
         """Turn on by setting power; turn off by the configured action, which defaults to sleep.

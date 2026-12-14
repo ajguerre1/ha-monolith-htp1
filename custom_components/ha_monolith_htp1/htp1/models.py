@@ -82,6 +82,24 @@ def fraction_to_db(fraction: float, vpl: float, vph: float) -> int:
     return int(_clamp(round_half_down(round(raw, _TIE_PRECISION)), low, high))
 
 
+def step_db(current: float, delta: int, vpl: float, vph: float) -> int | None:
+    """One volume step from `current`, as an integer dB inside `[vpl, vph]`; None if no write.
+
+    The bounds are rounded inward, as in `fraction_to_db`. A step never moves against its own
+    direction: volume up at or above the top, or down at or below the bottom, returns None
+    rather than pulling the volume back inside. That matters when the top is a volume limit
+    below where the unit already is, say from its front panel: volume up then leaves it alone,
+    and volume down goes straight to the limit.
+    """
+    low, high = math.ceil(vpl), math.floor(vph)
+    if high < low:
+        return None
+    target = int(_clamp(current + delta, low, high))
+    if (target - current) * delta <= 0:
+        return None
+    return target
+
+
 # --------------------------------------------------------------------------------------
 # Codecs
 # --------------------------------------------------------------------------------------

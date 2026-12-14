@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 
 from custom_components.ha_monolith_htp1.const import DOMAIN
@@ -174,6 +175,20 @@ async def test_the_volume_ceiling_limits_what_is_sent(hass, config_entry, mock_c
     await config_entry.runtime_data.coordinator.async_set_volume_fraction(1.0)
 
     mock_client.async_write.assert_awaited_with("/volume", -20)
+
+
+async def test_a_volume_limit_below_the_bottom_refuses_a_set(hass, config_entry, mock_client):
+    """AC-49. No level is both under the limit and inside the unit's range.
+
+    So the set is refused visibly, rather than landing on the unit's minimum, above the limit.
+    """
+    hass.config_entries.async_update_entry(config_entry, options={"max_volume_db": -60})
+    await _setup(hass, config_entry, mock_client)
+
+    with pytest.raises(HomeAssistantError):
+        await config_entry.runtime_data.coordinator.async_set_volume_fraction(0.5)
+
+    mock_client.async_write.assert_not_awaited()
 
 
 async def test_turning_off_sleeps_by_default(hass, config_entry, mock_client):

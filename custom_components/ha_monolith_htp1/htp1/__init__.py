@@ -20,6 +20,7 @@ from .models import (
     db_to_fraction,
     fraction_to_db,
     round_half_down,
+    step_db,
 )
 from .mso import CONTAINER_PREFIXES, TRACKED_PATHS, MsoMirror
 from .options import dirac_slot_options, sound_mode_options, source_options
@@ -55,4 +56,5 @@ __all__ = [
     "round_half_down",
     "sound_mode_options",
     "source_options",
+    "step_db",
 ]

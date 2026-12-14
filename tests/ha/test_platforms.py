@@ -579,6 +579,39 @@ async def test_a_volume_step_moves_exactly_one_decibel(hass, config_entry, mock_
     mock_client.async_write.assert_awaited_with("/volume", -24)
 
 
+@pytest.mark.parametrize(
+    ("limit", "service", "expected"),
+    [
+        (-24, "volume_up", -24),
+        (-25, "volume_up", None),
+        (-30, "volume_up", None),
+        (-30, "volume_down", -30),
+    ],
+)
+async def test_a_volume_step_obeys_the_volume_limit(
+    hass, config_entry, mock_client, limit, service, expected
+):
+    """AC-49, issue #4. A step used to clamp only to the unit's own range.
+
+    The fixture's volume is -25. A step up stops at the limit; at or above the limit it writes
+    nothing rather than turning the volume down; a step down from above it goes straight to it.
+    """
+    hass.config_entries.async_update_entry(config_entry, options={"max_volume_db": limit})
+    await _setup(hass, config_entry, mock_client)
+
+    await hass.services.async_call(
+        "media_player",
+        service,
+        {"entity_id": "media_player.test_processor"},
+        blocking=True,
+    )
+
+    if expected is None:
+        mock_client.async_write.assert_not_awaited()
+    else:
+        mock_client.async_write.assert_awaited_with("/volume", expected)
+
+
 async def test_a_number_writes_an_integer(hass, config_entry, mock_client):
     """Every numeric path on this unit takes an integer; 40.0 is asking for trouble."""
     await _setup(hass, config_entry, mock_client)

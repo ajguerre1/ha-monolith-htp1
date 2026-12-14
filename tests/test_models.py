@@ -180,6 +180,45 @@ def test_fractional_range_bounds_stay_inside_the_device_range():
 
 
 # --------------------------------------------------------------------------------------
+# Volume steps
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("current", "delta", "top", "expected"),
+    [
+        (-25, +1, 0, -24),
+        (-25, -1, 0, -26),
+        (-21, +1, -20, -20),
+        (-20, +1, -20, None),
+        (-10, +1, -20, None),
+        (-10, -1, -20, -20),
+        (0, +1, 0, None),
+        (-50, -1, 0, None),
+    ],
+)
+def test_a_step_stays_inside_the_range_and_never_reverses(current, delta, top, expected):
+    """AC-49, issue #4. `top` is the highest a write may reach: the unit's own, or a volume limit.
+
+    Volume up at or above the top writes nothing, rather than turning the volume down; volume
+    down from above it goes straight to it.
+    """
+    assert models.step_db(current, delta, -50, top) == expected
+
+
+def test_a_step_rounds_a_fractional_top_inward():
+    """A top of -20.5 dB allows -21, never -20."""
+    assert models.step_db(-22, +1, -50, -20.5) == -21
+    assert models.step_db(-21, +1, -50, -20.5) is None
+
+
+def test_a_step_has_nowhere_to_go_when_the_limit_is_below_the_bottom():
+    """A volume limit under the unit's own minimum leaves no level a step may write."""
+    assert models.step_db(-50, +1, -50, -60) is None
+    assert models.step_db(-50, -1, -50, -60) is None
+
+
+# --------------------------------------------------------------------------------------
 # Codecs
 # --------------------------------------------------------------------------------------
 
