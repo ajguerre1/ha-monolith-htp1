@@ -14,7 +14,7 @@
     "custom_components.ha_monolith_htp1"
   ],
   "requirements": [],
-  "version": "2026.12.2",
+  "version": "2026.12.3",
   "zeroconf": [
     "_htp1._tcp.local."
   ]
