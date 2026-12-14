@@ -88,6 +88,7 @@ The "users" of this milestone are the M2/M3 integration code and the developer.
 - A unit that accepts TCP on :80 but never completes the WebSocket handshake.
 - A write whose confirming push never arrives.
 - A disconnect with writes still queued.
+- A stop whose caller is cancelled while it waits for the read loop to finish.
 
 ## Success Criteria
 
@@ -118,6 +119,7 @@ has a passing test**, not when the code looks right.
 | AC-20 | A write attempted while disconnected raises rather than queueing silently; see Q6 | `test_writing_while_disconnected_raises` |
 | AC-21 | The probe script never constructs a write-enabled client and never calls a write method | `test_the_probe_never_mentions_allow_writes`, `test_the_probe_never_calls_a_write_method` |
 | AC-22 | A write queued while a flush is sending goes out once the send ends, after a window of its own; a value being sent counts as already there | `test_a_write_queued_during_a_send_goes_out_in_the_next_window`, `test_a_value_being_sent_counts_as_already_there` |
+| AC-23 | A stop never swallows a cancellation of its caller, even one the stopped read loop absorbed: the caller ends cancelled, and a deadline around the stop expires. The stop's own teardown still runs first, dropping the write queue and closing the socket. The read loop's own CancelledError and any error it dies of are still ignored, and a plain stop returns normally and stays idempotent | `test_a_stop_passes_on_a_cancellation_of_its_caller`, `test_a_deadline_around_a_stop_still_expires`, `test_a_stop_passes_on_a_cancellation_the_read_loop_absorbed`, `test_a_plain_stop_of_a_slow_read_loop_returns_and_stays_idempotent`, `test_a_stop_ignores_an_error_the_read_loop_dies_of` |
 
 **Performance:** applying a `msoupdate` for an untracked path (e.g. `/status/raw/...`) must not
 walk the document — a dict lookup and at most two anchored regex matches. The ~47 KB `mso`
