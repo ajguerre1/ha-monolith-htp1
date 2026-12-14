@@ -139,6 +139,8 @@ class Htp1Client:
         self._listeners: list[Callable[[frozenset[str]], None]] = []
         self._queue: dict[str, Any] = {}
         self._flush_task: asyncio.Task[None] | None = None
+        # Out of the queue and on its way: what `send_str` is sending right now.
+        self._sending: dict[str, Any] = {}
         # Written and sent, not yet echoed back. Deliberately NOT inside the mirror.
         self._pending: dict[str, Any] = {}
         self._reconcile_task: asyncio.Task[None] | None = None
@@ -315,6 +317,8 @@ class Htp1Client:
         """
         if path in self._queue:
             return self._queue[path]
+        if path in self._sending:
+            return self._sending[path]
         if path in self._pending:
             return self._pending[path]
         field = TRACKED_PATHS.get(path)
@@ -330,9 +334,15 @@ class Htp1Client:
             self._flush_task = asyncio.create_task(self._flush_after_delay())
 
     async def _flush_after_delay(self) -> None:
-        """Collect for one window, then send the lot as a single message."""
-        await self._sleep(self._flush_delay)
-        await self._flush()
+        """Collect for one window, then send the lot as a single message.
+
+        A write made while that message is sending goes into a fresh queue, and no other task
+        will flush it: `_schedule_flush` sees this one still running. So go round again while
+        anything is queued, each message with a window of its own.
+        """
+        while self._queue:
+            await self._sleep(self._flush_delay)
+            await self._flush()
 
     async def _flush(self) -> None:
         queued, self._queue = self._queue, {}
@@ -341,11 +351,16 @@ class Htp1Client:
         ops = [
             protocol.replace_op(path, self._encode(path, value)) for path, value in queued.items()
         ]
+        # While it sends, it's in neither the queue nor the pending overlay, and the guard
+        # must still see it, or the same value written meanwhile goes out a second time.
+        self._sending = queued
         try:
             await self._ws.send_str(protocol.encode_change(ops))
         except Exception as err:
             _LOGGER.debug("write to %s failed: %s", self._host, err)
             return
+        finally:
+            self._sending = {}
 
         # Sent. It now lives in the overlay until the unit echoes it back.
         self._pending.update(queued)
