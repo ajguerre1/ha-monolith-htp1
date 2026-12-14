@@ -91,6 +91,8 @@ because its gaps are visible in the live system today:
 | AC-47 | Every error and abort key the flow can emit exists in `strings.json` | `test_every_flow_message_has_a_translation` |
 | AC-48 | Options change behaviour without reloading the entry | `test_changing_options_does_not_reload_the_entry` |
 | AC-49 | Every write to `/volume` lands inside the unit's range and under the volume limit, a set and a step alike. A level of 0..1 maps onto the unit's whole range, and the limit only cuts off the top. A step never moves against its direction; a set is refused when the limit is below the unit's minimum | `test_the_volume_ceiling_limits_what_is_sent`, `test_the_volume_limit_only_cuts_off_the_top`, `test_a_volume_step_obeys_the_volume_limit`, `test_a_volume_limit_below_the_bottom_refuses_a_set`, `test_a_step_stays_inside_the_range_and_never_reverses` |
+| AC-50 | A setup cancelled after the client has started, during the platform forward, stops the client itself and still ends cancelled, whether the stop returns or passes the cancellation on | `test_a_cancelled_setup_stops_the_client` |
+| AC-51 | The coordinator's shutdown runs `DataUpdateCoordinator.async_shutdown` even when the client's stop passes a cancellation on, and still ends cancelled | `test_a_cancelled_stop_still_shuts_the_coordinator_down` |
 
 ## Constraints & Assumptions
 
