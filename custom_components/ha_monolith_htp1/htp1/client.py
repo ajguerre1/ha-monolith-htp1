@@ -65,6 +65,12 @@ WS_PATH = "/ws/controller"
 _DISCONNECTED = frozenset({WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED, WSMsgType.ERROR})
 
 
+def _cancel_requested() -> bool:
+    """Whether the running task has a cancellation pending: requested, and not withdrawn."""
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
+
+
 def _fields_for(paths: Iterable[str]) -> frozenset[str]:
     """The field names entities listen on, for a set of wire paths."""
     names = set()
@@ -195,14 +201,36 @@ class Htp1Client:
         self._task = asyncio.create_task(self._supervise())
 
     async def async_stop(self) -> None:
-        """Idempotent. Must never block Home Assistant's shutdown."""
+        """Idempotent. Must never block Home Assistant's shutdown, nor hide a cancellation.
+
+        A stop cancels the supervisor and waits for it to finish, and ignores how it ends: with
+        the CancelledError the stop gave it, or with any error it died of. It never ignores a
+        cancellation of its caller. Home Assistant cancels an unload or a shutdown step that
+        runs too long, and that cancellation reaches the same `await` as the same exception.
+        `cancelling()` tells the two apart, because it counts only requests to cancel the
+        caller. The teardown runs first either way: it discards the write queue, which must
+        never be replayed, and closes the socket.
+        """
         self._running = False
         task, self._task = self._task, None
-        if task is not None and not task.done():
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
-        await self._teardown()
+        try:
+            if task is not None and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    if _cancel_requested():
+                        raise
+                except Exception as err:
+                    # Deliberately broad: whatever the supervisor died of, it has stopped.
+                    _LOGGER.debug("the connection to %s ended with an error: %s", self._host, err)
+        finally:
+            await self._teardown()
+        if _cancel_requested():
+            # asyncio hands a cancellation of the caller on to the task the caller waits for.
+            # That task can absorb it and end some other way, and then the `await` above raises
+            # nothing. The caller is still owed its CancelledError.
+            raise asyncio.CancelledError
 
     # -- listeners -----------------------------------------------------------------------
 
