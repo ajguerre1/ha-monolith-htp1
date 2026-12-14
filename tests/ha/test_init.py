@@ -69,6 +69,9 @@ async def test_setup_creates_the_entry_and_device(hass, config_entry, mock_clien
     assert config_entry.state is ConfigEntryState.LOADED
     device = _device(hass, config_entry)
     assert device is not None
+    # One device for the entry: every entity attaches to the one setup registered.
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), config_entry.entry_id)
+    assert [d.id for d in devices] == [device.id]
     assert device.manufacturer == "Monoprice"
     assert device.model == "Monolith HTP-1"
     assert device.serial_number == "TESTSN0001"
@@ -294,6 +297,33 @@ async def test_entities_go_unavailable_and_recover(hass, config_entry, mock_clie
     assert coordinator.last_update_success is True
     reconnected = [r for r in caplog.records if "Reconnected" in r.getMessage()]
     assert len(reconnected) == 1, "recovery must be logged exactly once"
+
+
+async def test_an_outage_logs_once_and_recovery_logs_once(hass, config_entry, mock_client, caplog):
+    """AC-39. Six failed reconnects are one outage: one line for it, one when it ends.
+
+    The outage line is Home Assistant's, from `async_set_update_error`, which logs only when the
+    last update succeeded; the recovery line is the coordinator's own. Both name the unit.
+    """
+    await _setup(hass, config_entry, mock_client)
+
+    with caplog.at_level(logging.INFO):
+        mock_client.connected = False
+        for _ in range(6):  # six failed reconnects across the ladder
+            for listener in mock_client.listeners:
+                listener(frozenset())
+        await hass.async_block_till_done()
+
+        mock_client.connected = True
+        for listener in mock_client.listeners:
+            listener(frozenset({"volume"}))
+        await hass.async_block_till_done()
+
+    messages = [record.getMessage() for record in caplog.records]
+    outage = [m for m in messages if "lost the connection to 10.0.0.1" in m]
+    recovery = [m for m in messages if "Reconnected to 10.0.0.1" in m]
+    assert len(outage) == 1, f"the outage must be logged exactly once: {outage}"
+    assert len(recovery) == 1, f"recovery must be logged exactly once: {recovery}"
 
 
 async def test_changing_options_does_not_reload_the_entry(hass, config_entry, mock_client):

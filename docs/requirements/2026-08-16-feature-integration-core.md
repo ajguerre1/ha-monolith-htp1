@@ -76,7 +76,7 @@ because its gaps are visible in the live system today:
 | AC-32 | Setup never leaks a client session when a later step fails | `test_a_failed_setup_closes_the_client` |
 | AC-33 | Unload stops the client and removes the entry's runtime data | `test_unload_stops_the_client` |
 | AC-34 | The entry stores its runtime in `entry.runtime_data`, not `hass.data` | `test_runtime_data_is_used` |
-| AC-35 | One device per entry, with manufacturer, model, serial, sw version and a link to the unit's own web UI | `test_the_device_is_registered_with_identity` |
+| AC-35 | One device per entry, with manufacturer, model, serial, sw version and a link to the unit's own web UI | `test_setup_creates_the_entry_and_device` |
 | AC-36 | The coordinator polls **never** — `update_interval` is None | `test_the_coordinator_does_not_poll` |
 | AC-37 | A push updates entities without any request being sent | `test_a_push_updates_the_coordinator` |
 | AC-38 | Entities are unavailable while the client is disconnected, and recover | `test_entities_go_unavailable_and_recover` |
@@ -88,7 +88,7 @@ because its gaps are visible in the live system today:
 | AC-44 | Reconfigure updates the host, and refuses a different unit | `test_reconfigure_updates_the_host`, `test_reconfigure_refuses_a_different_unit` |
 | AC-45 | Diagnostics contain no host, serial, unit name, input label or Dirac slot name | `test_diagnostics_leak_no_site_data` |
 | AC-46 | `strings.json` and `translations/en.json` are byte-identical | `test_strings_and_translations_match` |
-| AC-47 | Every error and abort key the flow can emit exists in `strings.json` | `test_every_flow_message_has_a_translation` |
+| AC-47 | Every error and abort key the flow can emit exists in `strings.json` | `test_every_flow_error_has_a_translation`, `test_every_flow_abort_has_a_translation` |
 | AC-48 | Options change behaviour without reloading the entry | `test_changing_options_does_not_reload_the_entry` |
 | AC-49 | Every write to `/volume` lands inside the unit's range and under the volume limit, a set and a step alike. A level of 0..1 maps onto the unit's whole range, and the limit only cuts off the top. A step never moves against its direction; a set is refused when the limit is below the unit's minimum | `test_the_volume_ceiling_limits_what_is_sent`, `test_the_volume_limit_only_cuts_off_the_top`, `test_a_volume_step_obeys_the_volume_limit`, `test_a_volume_limit_below_the_bottom_refuses_a_set`, `test_a_step_stays_inside_the_range_and_never_reverses` |
 | AC-50 | A setup cancelled after the client has started, during the platform forward, stops the client itself and still ends cancelled, whether the stop returns or passes the cancellation on | `test_a_cancelled_setup_stops_the_client` |
