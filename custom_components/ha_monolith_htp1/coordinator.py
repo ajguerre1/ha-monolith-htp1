@@ -146,18 +146,20 @@ class Htp1Coordinator(DataUpdateCoordinator[MsoMirror]):
     async def async_set_volume_fraction(self, fraction: float) -> None:
         """Set volume from a Home Assistant 0..1 level.
 
-        The ceiling is applied to what we *send*, not to how the level is derived, so the
-        reported position still matches the unit's own display.
+        0..1 is the unit's own range, `vpl` to `vph`, so a level means here what it means on
+        the unit's display, and the reported position matches it. The volume limit only cuts
+        off the top: a level above it sends the limit.
         """
-        volume_range = self.writable_volume_range
-        if volume_range is None:
+        volume_range, writable = self.volume_range, self.writable_volume_range
+        if volume_range is None or writable is None:
             raise HomeAssistantError(f"{self.client.host} has not reported its volume range")
-        low, high = volume_range
+        low, high = writable
         if math.floor(high) < math.ceil(low):
             raise HomeAssistantError(
                 f"the volume limit is below the lowest volume {self.client.host} accepts"
             )
-        await self._write("/volume", fraction_to_db(fraction, low, high))
+        db = fraction_to_db(fraction, *volume_range)
+        await self._write("/volume", min(db, math.floor(high)))
 
     async def async_step_volume(self, delta: int) -> None:
         """Step the volume by whole dB, inside the same range a set writes to.

@@ -177,6 +177,26 @@ async def test_the_volume_ceiling_limits_what_is_sent(hass, config_entry, mock_c
     mock_client.async_write.assert_awaited_with("/volume", -20)
 
 
+@pytest.mark.parametrize(
+    ("fraction", "expected"),
+    [(0.0, -50), (0.5, -25), (0.6, -20), (0.9, -20)],
+)
+async def test_the_volume_limit_only_cuts_off_the_top(
+    hass, config_entry, mock_client, fraction, expected
+):
+    """AC-49, issue #18. 0..1 is the unit's whole range, -50..0 here, limit or no limit.
+
+    So 50 % is -25 dB, as on the unit's display, and a level above the -20 limit sends -20.
+    Spreading 0..1 over -50..-20 instead sent -35 for 50 %, which then read back as 30 %.
+    """
+    hass.config_entries.async_update_entry(config_entry, options={"max_volume_db": -20})
+    await _setup(hass, config_entry, mock_client)
+
+    await config_entry.runtime_data.coordinator.async_set_volume_fraction(fraction)
+
+    mock_client.async_write.assert_awaited_with("/volume", expected)
+
+
 async def test_a_volume_limit_below_the_bottom_refuses_a_set(hass, config_entry, mock_client):
     """AC-49. No level is both under the limit and inside the unit's range.
 
